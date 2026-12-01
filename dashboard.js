@@ -2,6 +2,16 @@
   'use strict';
 
   const PASSCODE = 'ad2026';
+  const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1yPmiLhWgoHkrrTNVqSVTHh4zvhcaiqqzjrHRcjhiO4Q/edit?gid=402523599#gid=402523599';
+  const THAI_MONTHS = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+  ];
+  const THAI_MONTHS_SHORT = [
+    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+  ];
+
   const STORAGE_KEYS = {
     config: 'aed_inspection_config_v1',
     logs: 'aed_inspection_logs_v1',
@@ -11,7 +21,10 @@
 
   let allRecords = [];
   let filteredRecords = [];
-  let activeSourceMode = 'local'; // 'apps-script' | 'gviz' | 'local'
+  let yearlySummaryRows = [];
+  let monthlySummaryRows = [];
+  let activeSourceMode = 'gviz'; // 'apps-script' | 'gviz' | 'local'
+  let currentPage = 1;
 
   const el = {
     lockScreen: document.getElementById('lockScreen'),
@@ -31,6 +44,8 @@
     printMeta: document.getElementById('printMeta'),
     // Filters
     datePreset: document.getElementById('datePreset'),
+    yearFilter: document.getElementById('yearFilter'),
+    monthFilter: document.getElementById('monthFilter'),
     customDateWrap: document.getElementById('customDateWrap'),
     startDateInput: document.getElementById('startDateInput'),
     endDateInput: document.getElementById('endDateInput'),
@@ -48,15 +63,27 @@
     kpiFailSub: document.getElementById('kpiFailSub'),
     kpiInspectors: document.getElementById('kpiInspectors'),
     kpiDaysSub: document.getElementById('kpiDaysSub'),
+    // Yearly & Monthly Summaries
+    yearlyChartContainer: document.getElementById('yearlyChartContainer'),
+    yearlyTableBody: document.getElementById('yearlyTableBody'),
+    exportYearlyCsvBtn: document.getElementById('exportYearlyCsvBtn'),
+    monthlyChartContainer: document.getElementById('monthlyChartContainer'),
+    monthlyTableBody: document.getElementById('monthlyTableBody'),
+    exportMonthlyCsvBtn: document.getElementById('exportMonthlyCsvBtn'),
     // Charts & Breakdowns
     dailyChartContainer: document.getElementById('dailyChartContainer'),
     donutChartContainer: document.getElementById('donutChartContainer'),
     inspectorBreakdown: document.getElementById('inspectorBreakdown'),
     locationBreakdown: document.getElementById('locationBreakdown'),
-    // Table
+    // Table & Pagination
     tableCount: document.getElementById('tableCount'),
     lastSyncText: document.getElementById('lastSyncText'),
+    pageSizeSelect: document.getElementById('pageSizeSelect'),
     recordsTableBody: document.getElementById('recordsTableBody'),
+    paginationBar: document.getElementById('paginationBar'),
+    paginationInfo: document.getElementById('paginationInfo'),
+    prevPageBtn: document.getElementById('prevPageBtn'),
+    nextPageBtn: document.getElementById('nextPageBtn'),
     exportDashboardCsvBtn: document.getElementById('exportDashboardCsvBtn'),
     toastContainer: document.getElementById('toastContainer')
   };
@@ -68,6 +95,10 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function cleanText(value) {
+    return String(value ?? '').replace(/\s+/g, ' ').trim();
   }
 
   function showToast(message, type = 'info') {
@@ -109,7 +140,7 @@
     const direct = localStorage.getItem(STORAGE_KEYS.dashSource);
     if (direct) return direct;
     const cfg = loadSharedConfig();
-    return cfg.gasWebAppUrl || '';
+    return cfg.gasWebAppUrl || DEFAULT_SHEET_URL;
   }
 
   function formatThaiDateTime(isoString) {
@@ -148,22 +179,24 @@
 
   function normalizeRecord(raw, idx) {
     const checkedDate = raw.checkedAt ? new Date(raw.checkedAt) : new Date();
-    const validIso = Number.isNaN(checkedDate.getTime()) ? new Date().toISOString() : checkedDate.toISOString();
+    const validDate = Number.isNaN(checkedDate.getTime()) ? new Date() : checkedDate;
     return {
       id: raw.id || `rec_${idx}`,
-      checkedAt: validIso,
-      staff: String(raw.staff || 'ไม่ระบุชื่อ').trim(),
-      mark: String(raw.mark || '-').trim(),
-      location: String(raw.location || 'เครื่อง AED หลัก').trim(),
+      checkedAt: validDate.toISOString(),
+      year: validDate.getFullYear(),
+      month: validDate.getMonth(), // 0..11
+      dayKey: toDayKey(validDate.toISOString()),
+      staff: cleanText(raw.staff) || 'ไม่ระบุชื่อ',
+      mark: cleanText(raw.mark) || '-',
+      location: cleanText(raw.location) || 'เครื่อง AED หลัก',
       subChecks: Array.isArray(raw.subChecks)
-        ? raw.subChecks
-        : String(raw.subChecks || '').split(/\s*,\s*/).filter(Boolean),
-      notes: String(raw.notes || '').trim(),
-      telegramStatus: String(raw.telegramStatus || '').trim()
+        ? raw.subChecks.map(cleanText).filter(Boolean)
+        : cleanText(raw.subChecks).split(/\s*,\s*/).filter(Boolean),
+      notes: cleanText(raw.notes),
+      telegramStatus: cleanText(raw.telegramStatus)
     };
   }
 
-  // Parse Google Sheet URL -> Spreadsheet ID & optional gid
   function parseGoogleSheetUrl(url) {
     const idMatch = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
     if (!idMatch) return null;
@@ -234,6 +267,7 @@
     }
     activeSourceMode = 'apps-script';
     allRecords = (data.records || []).map(normalizeRecord);
+    allRecords.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime());
     el.dataSourceLabel.textContent = `แหล่งข้อมูล: Google Sheet (${data.spreadsheetTitle || 'เชื่อมต่อแล้ว'} • ชีต ${data.sheetName || '-'})`;
     setBanner(`เชื่อมต่อ Google Sheet สำเร็จ ดึงข้อมูลทั้งหมด ${allRecords.length} รายการ`, 'ok');
   }
@@ -263,32 +297,32 @@
     rows.forEach((row, idx) => {
       const cells = row.c || [];
       const getVal = (i) => (i >= 0 && cells[i] ? (cells[i].f ?? cells[i].v ?? '') : '');
-      const staff = String(getVal(colMap.staff)).trim();
-      const mark = String(getVal(colMap.mark)).trim();
+      const staff = cleanText(getVal(colMap.staff));
+      const mark = cleanText(getVal(colMap.mark));
       if (!staff && !mark) return;
 
       const dateCell = colMap.checkedAt >= 0 && cells[colMap.checkedAt]?.v
         ? cells[colMap.checkedAt]
         : cells[colMap.timestamp];
 
-      const subRaw = String(getVal(colMap.subChecks)).trim();
+      const subRaw = cleanText(getVal(colMap.subChecks));
       parsed.push(normalizeRecord({
         id: `gviz_${idx}`,
         checkedAt: parseGvizDate(dateCell),
         staff: staff || 'ไม่ระบุชื่อ',
         mark: mark || '-',
-        location: String(getVal(colMap.location)).trim() || 'เครื่อง AED หลัก',
+        location: cleanText(getVal(colMap.location)) || 'เครื่อง AED หลัก',
         subChecks: subRaw ? subRaw.split(/\s*,\s*/).filter(Boolean) : [],
-        notes: String(getVal(colMap.notes)).trim(),
-        telegramStatus: String(getVal(colMap.telegramStatus)).trim()
+        notes: cleanText(getVal(colMap.notes)),
+        telegramStatus: cleanText(getVal(colMap.telegramStatus))
       }, idx));
     });
 
     parsed.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime());
     activeSourceMode = 'gviz';
     allRecords = parsed;
-    el.dataSourceLabel.textContent = 'แหล่งข้อมูล: Google Sheet (Public / View Link)';
-    setBanner(`ดึงข้อมูลจาก Google Sheet สำเร็จ ${allRecords.length} รายการ`, 'ok');
+    el.dataSourceLabel.textContent = 'แหล่งข้อมูล: Google Sheet (ฟอร์มเช็คเครื่อง AED)';
+    setBanner(`ดึงข้อมูลจาก Google Sheet สำเร็จ ${allRecords.length} รายการ (ปี 2023 - ปัจจุบัน)`, 'ok');
   }
 
   function loadLocalLogs() {
@@ -302,9 +336,9 @@
     activeSourceMode = 'local';
     el.dataSourceLabel.textContent = 'แหล่งข้อมูล: ข้อมูลที่บันทึกไว้ในเบราว์เซอร์เครื่องนี้ (Local)';
     if (allRecords.length === 0) {
-      setBanner('ยังไม่มีข้อมูลในเครื่อง และยังไม่ได้เชื่อมต่อ Google Sheet — สามารถวางลิงก์ Google Sheet หรือ Apps Script ด้านบนเพื่อดึงข้อมูลได้', 'warn');
+      setBanner('ยังไม่มีข้อมูลในเครื่อง — วางลิงก์ Google Sheet หรือ Apps Script ด้านบนแล้วกด "ดึงข้อมูล"', 'warn');
     } else {
-      setBanner(`กำลังแสดงข้อมูลจากในเครื่อง ${allRecords.length} รายการ (หากต้องการดูข้อมูลรวมจาก Google Sheet ให้วางลิงก์ด้านบน)`, 'info');
+      setBanner(`กำลังแสดงข้อมูลจากในเครื่อง ${allRecords.length} รายการ`, 'info');
     }
   }
 
@@ -334,22 +368,28 @@
       el.refreshDataBtn.disabled = false;
       el.lastSyncText.textContent = `อัปเดตล่าสุด: ${formatThaiDateTime(new Date().toISOString())}`;
       populateFilterDropdowns();
+      currentPage = 1;
       applyFiltersAndRender();
     }
   }
 
   function populateFilterDropdowns() {
+    const prevYear = el.yearFilter.value;
     const prevLoc = el.locationFilter.value;
     const prevStaff = el.staffFilter.value;
 
+    const years = Array.from(new Set(allRecords.map((r) => r.year))).sort((a, b) => b - a);
     const locations = Array.from(new Set(allRecords.map((r) => r.location).filter(Boolean))).sort();
-    const staffs = Array.from(new Set(allRecords.map((r) => r.staff).filter(Boolean))).sort();
+    const staffs = Array.from(new Set(allRecords.map((r) => r.staff).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th'));
 
+    el.yearFilter.innerHTML = '<option value="all">ทุกปี</option>' +
+      years.map((y) => `<option value="${y}">${y} (พ.ศ. ${y + 543})</option>`).join('');
     el.locationFilter.innerHTML = '<option value="all">ทุกจุดติดตั้ง</option>' +
       locations.map((loc) => `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`).join('');
     el.staffFilter.innerHTML = '<option value="all">ทุกท่าน</option>' +
       staffs.map((st) => `<option value="${escapeHtml(st)}">${escapeHtml(st)}</option>`).join('');
 
+    if (years.map(String).includes(prevYear)) el.yearFilter.value = prevYear;
     if (locations.includes(prevLoc)) el.locationFilter.value = prevLoc;
     if (staffs.includes(prevStaff)) el.staffFilter.value = prevStaff;
   }
@@ -381,30 +421,37 @@
     return { start: null, end: null };
   }
 
-  function applyFiltersAndRender() {
+  function matchesCommonFilters(rec, { ignoreYear = false, ignoreMonth = false } = {}) {
     const { start, end } = getDateBounds();
+    const yearVal = el.yearFilter.value;
+    const monthVal = el.monthFilter.value;
     const loc = el.locationFilter.value;
     const staff = el.staffFilter.value;
     const mark = el.markFilter.value;
     const query = el.tableSearchInput.value.trim().toLowerCase();
 
-    filteredRecords = allRecords.filter((rec) => {
-      const dt = new Date(rec.checkedAt);
-      if (start && dt < start) return false;
-      if (end && dt > end) return false;
-      if (loc !== 'all' && rec.location !== loc) return false;
-      if (staff !== 'all' && rec.staff !== staff) return false;
-      if (mark !== 'all' && rec.mark !== mark) return false;
-      if (query) {
-        const hay = `${rec.staff} ${rec.location} ${rec.notes} ${rec.subChecks.join(' ')}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
+    const dt = new Date(rec.checkedAt);
+    if (start && dt < start) return false;
+    if (end && dt > end) return false;
+    if (!ignoreYear && yearVal !== 'all' && rec.year !== Number(yearVal)) return false;
+    if (!ignoreMonth && monthVal !== 'all' && rec.month !== Number(monthVal)) return false;
+    if (loc !== 'all' && rec.location !== loc) return false;
+    if (staff !== 'all' && rec.staff !== staff) return false;
+    if (mark !== 'all' && rec.mark !== mark) return false;
+    if (query) {
+      const hay = `${rec.staff} ${rec.location} ${rec.notes} ${rec.subChecks.join(' ')}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  }
 
+  function applyFiltersAndRender() {
+    filteredRecords = allRecords.filter((rec) => matchesCommonFilters(rec));
     el.printMeta.textContent = `พิมพ์เมื่อ: ${formatThaiDateTime(new Date().toISOString())} | จำนวน ${filteredRecords.length} รายการ`;
 
     renderKPIs();
+    renderYearlySummary();
+    renderMonthlySummary();
     renderDailyChart();
     renderDonutChart();
     renderInspectorBreakdown();
@@ -417,17 +464,17 @@
     const okCount = filteredRecords.filter((r) => isOkMark(r.mark)).length;
     const failCount = filteredRecords.filter((r) => isFailMark(r.mark)).length;
     const todayKey = toDayKey(new Date().toISOString());
-    const todayCount = allRecords.filter((r) => toDayKey(r.checkedAt) === todayKey).length;
+    const todayCount = allRecords.filter((r) => r.dayKey === todayKey).length;
 
     const rate = total > 0 ? Math.round((okCount / total) * 100) : 0;
     const uniqueStaff = new Set(filteredRecords.map((r) => r.staff)).size;
-    const uniqueDays = new Set(filteredRecords.map((r) => toDayKey(r.checkedAt)).filter(Boolean)).size;
+    const uniqueDays = new Set(filteredRecords.map((r) => r.dayKey).filter(Boolean)).size;
 
     el.kpiTotal.textContent = total.toLocaleString('th-TH');
-    el.kpiTodaySub.textContent = `วันนี้ ${todayCount} ครั้ง (ทั้งหมดทุกช่วง ${allRecords.length})`;
+    el.kpiTodaySub.textContent = `วันนี้ ${todayCount} ครั้ง (ทั้งหมดในชีต ${allRecords.length.toLocaleString('th-TH')})`;
     el.kpiReadyRate.textContent = `${rate}%`;
     el.kpiReadyBar.style.width = `${rate}%`;
-    el.kpiOkSub.textContent = `เครื่องหมายเช็คถูก ${okCount} ครั้ง`;
+    el.kpiOkSub.textContent = `เครื่องหมายเช็คถูก ${okCount.toLocaleString('th-TH')} ครั้ง`;
     el.kpiFailCount.textContent = failCount.toLocaleString('th-TH');
 
     if (failCount > 0) {
@@ -438,7 +485,226 @@
     }
 
     el.kpiInspectors.textContent = uniqueStaff;
-    el.kpiDaysSub.textContent = `ครอบคลุม ${uniqueDays} วัน`;
+    el.kpiDaysSub.textContent = `ครอบคลุม ${uniqueDays.toLocaleString('th-TH')} วัน`;
+  }
+
+  function renderYearlySummary() {
+    // Keep yearly summary across all years matching non-year filters so user can compare & click years
+    const baseRecords = allRecords.filter((rec) => matchesCommonFilters(rec, { ignoreYear: true, ignoreMonth: true }));
+    const yearMap = new Map();
+
+    baseRecords.forEach((rec) => {
+      if (!yearMap.has(rec.year)) {
+        yearMap.set(rec.year, {
+          year: rec.year,
+          total: 0,
+          ok: 0,
+          fail: 0,
+          days: new Set()
+        });
+      }
+      const entry = yearMap.get(rec.year);
+      entry.total += 1;
+      if (isFailMark(rec.mark)) entry.fail += 1;
+      else if (isOkMark(rec.mark)) entry.ok += 1;
+      if (rec.dayKey) entry.days.add(rec.dayKey);
+    });
+
+    const rowsAsc = Array.from(yearMap.values()).sort((a, b) => a.year - b.year);
+    const rowsDesc = [...rowsAsc].reverse();
+    yearlySummaryRows = rowsDesc.map((r) => ({
+      year: r.year,
+      thaiYear: r.year + 543,
+      total: r.total,
+      ok: r.ok,
+      fail: r.fail,
+      rate: r.total > 0 ? Math.round((r.ok / r.total) * 100) : 0,
+      daysCount: r.days.size
+    }));
+
+    if (rowsAsc.length === 0) {
+      el.yearlyChartContainer.innerHTML = '<div class="chart-empty">ไม่มีข้อมูลรายปี</div>';
+      el.yearlyTableBody.innerHTML = '<tr><td colspan="6" class="table-empty">ไม่มีข้อมูล</td></tr>';
+      return;
+    }
+
+    // SVG Yearly Chart
+    const maxVal = Math.max(1, ...rowsAsc.map((r) => r.total));
+    const svgW = 540;
+    const svgH = 185;
+    const padL = 36;
+    const padR = 14;
+    const padT = 18;
+    const padB = 34;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const slotW = plotW / rowsAsc.length;
+    const barW = Math.min(48, Math.max(18, slotW * 0.48));
+
+    const gridLines = [0, 0.5, 1].map((ratio) => {
+      const y = padT + plotH * (1 - ratio);
+      const val = Math.round(maxVal * ratio);
+      return `
+        <line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${val}</text>
+      `;
+    }).join('');
+
+    const bars = rowsAsc.map((d, idx) => {
+      const cx = padL + slotW * idx + slotW / 2;
+      const x = cx - barW / 2;
+      const okH = (d.ok / maxVal) * plotH;
+      const failH = (d.fail / maxVal) * plotH;
+      const okY = padT + plotH - okH;
+      const failY = okY - failH;
+      const topY = Math.min(okY, failY);
+
+      return `
+        <g class="bar-group">
+          <title>ปี ${d.year} (พ.ศ. ${d.year + 543}): ทั้งหมด ${d.total} ครั้ง (เช็คถูก ${d.ok}, กากบาท ${d.fail})</title>
+          ${d.ok > 0 ? `<rect x="${x}" y="${okY}" width="${barW}" height="${okH}" rx="4" fill="#16a34a"/>` : ''}
+          ${d.fail > 0 ? `<rect x="${x}" y="${failY}" width="${barW}" height="${failH}" rx="4" fill="#dc2626"/>` : ''}
+          <text x="${cx}" y="${Math.max(12, topY - 5)}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">${d.total}</text>
+          <text x="${cx}" y="${svgH - 12}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">${d.year}</text>
+        </g>
+      `;
+    }).join('');
+
+    el.yearlyChartContainer.innerHTML = `
+      <svg viewBox="0 0 ${svgW} ${svgH}" class="svg-chart" role="img" aria-label="กราฟสรุปการตรวจสอบรายปี">
+        ${gridLines}
+        ${bars}
+      </svg>
+    `;
+
+    const selectedYear = el.yearFilter.value;
+    el.yearlyTableBody.innerHTML = yearlySummaryRows.map((r) => {
+      const activeClass = String(r.year) === selectedYear ? 'row-active' : '';
+      return `
+        <tr class="clickable-row ${activeClass}" data-year="${r.year}" title="คลิกเพื่อกรองเฉพาะปี ${r.year}">
+          <td><strong>${r.year}</strong> <span class="muted">(${r.thaiYear})</span></td>
+          <td><strong>${r.total.toLocaleString('th-TH')}</strong></td>
+          <td class="text-ok">${r.ok.toLocaleString('th-TH')}</td>
+          <td class="${r.fail > 0 ? 'text-fail' : 'muted'}">${r.fail.toLocaleString('th-TH')}</td>
+          <td><span class="rate-pill">${r.rate}%</span></td>
+          <td>${r.daysCount} วัน</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function renderMonthlySummary() {
+    // Respect yearFilter if chosen, ignore monthFilter so user sees all months of the selected year(s)
+    const baseRecords = allRecords.filter((rec) => matchesCommonFilters(rec, { ignoreMonth: true }));
+    const monthMap = new Map();
+
+    baseRecords.forEach((rec) => {
+      const ymKey = `${rec.year}-${String(rec.month + 1).padStart(2, '0')}`;
+      if (!monthMap.has(ymKey)) {
+        monthMap.set(ymKey, {
+          ymKey,
+          year: rec.year,
+          month: rec.month,
+          total: 0,
+          ok: 0,
+          fail: 0,
+          days: new Set()
+        });
+      }
+      const entry = monthMap.get(ymKey);
+      entry.total += 1;
+      if (isFailMark(rec.mark)) entry.fail += 1;
+      else if (isOkMark(rec.mark)) entry.ok += 1;
+      if (rec.dayKey) entry.days.add(rec.dayKey);
+    });
+
+    const rowsAsc = Array.from(monthMap.values()).sort((a, b) => a.ymKey.localeCompare(b.ymKey));
+    const rowsDesc = [...rowsAsc].reverse();
+
+    monthlySummaryRows = rowsDesc.map((r) => ({
+      ymKey: r.ymKey,
+      label: `${THAI_MONTHS[r.month]} ${r.year} (${r.year + 543})`,
+      shortLabel: `${THAI_MONTHS_SHORT[r.month]} ${String(r.year + 543).slice(-2)}`,
+      year: r.year,
+      month: r.month,
+      total: r.total,
+      ok: r.ok,
+      fail: r.fail,
+      rate: r.total > 0 ? Math.round((r.ok / r.total) * 100) : 0,
+      daysCount: r.days.size
+    }));
+
+    if (rowsAsc.length === 0) {
+      el.monthlyChartContainer.innerHTML = '<div class="chart-empty">ไม่มีข้อมูลรายเดือน</div>';
+      el.monthlyTableBody.innerHTML = '<tr><td colspan="6" class="table-empty">ไม่มีข้อมูล</td></tr>';
+      return;
+    }
+
+    // Show up to last 18 months in chart (or all months if <= 18, e.g., single year = 12)
+    const chartMonths = rowsAsc.slice(-18);
+    const maxVal = Math.max(1, ...chartMonths.map((r) => r.total));
+    const svgW = Math.max(540, chartMonths.length * 42 + 48);
+    const svgH = 185;
+    const padL = 34;
+    const padR = 12;
+    const padT = 18;
+    const padB = 34;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const slotW = plotW / chartMonths.length;
+    const barW = Math.min(28, Math.max(10, slotW * 0.56));
+
+    const gridLines = [0, 0.5, 1].map((ratio) => {
+      const y = padT + plotH * (1 - ratio);
+      const val = Math.round(maxVal * ratio);
+      return `
+        <line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${val}</text>
+      `;
+    }).join('');
+
+    const bars = chartMonths.map((d, idx) => {
+      const cx = padL + slotW * idx + slotW / 2;
+      const x = cx - barW / 2;
+      const okH = (d.ok / maxVal) * plotH;
+      const failH = (d.fail / maxVal) * plotH;
+      const okY = padT + plotH - okH;
+      const failY = okY - failH;
+      const shortLabel = `${THAI_MONTHS_SHORT[d.month]}${String(d.year + 543).slice(-2)}`;
+
+      return `
+        <g class="bar-group">
+          <title>${THAI_MONTHS[d.month]} ${d.year} (${d.year + 543}): ทั้งหมด ${d.total} ครั้ง (เช็คถูก ${d.ok}, กากบาท ${d.fail}, ${d.days.size} วัน)</title>
+          ${d.ok > 0 ? `<rect x="${x}" y="${okY}" width="${barW}" height="${okH}" rx="3" fill="#0f766e"/>` : ''}
+          ${d.fail > 0 ? `<rect x="${x}" y="${failY}" width="${barW}" height="${failH}" rx="3" fill="#dc2626"/>` : ''}
+          <text x="${cx}" y="${svgH - 12}" text-anchor="middle" font-size="9.5" fill="#475569">${escapeHtml(shortLabel)}</text>
+        </g>
+      `;
+    }).join('');
+
+    el.monthlyChartContainer.innerHTML = `
+      <svg viewBox="0 0 ${svgW} ${svgH}" class="svg-chart" role="img" aria-label="กราฟสรุปการตรวจสอบรายเดือน">
+        ${gridLines}
+        ${bars}
+      </svg>
+    `;
+
+    const selectedYear = el.yearFilter.value;
+    const selectedMonth = el.monthFilter.value;
+    el.monthlyTableBody.innerHTML = monthlySummaryRows.map((r) => {
+      const isActive = (selectedYear === 'all' || String(r.year) === selectedYear) &&
+        String(r.month) === selectedMonth;
+      return `
+        <tr class="clickable-row ${isActive ? 'row-active' : ''}" data-year="${r.year}" data-month="${r.month}" title="คลิกเพื่อกรองเฉพาะเดือน ${escapeHtml(r.label)}">
+          <td><strong>${escapeHtml(THAI_MONTHS[r.month])}</strong> <span class="muted">${r.year} (${r.year + 543})</span></td>
+          <td><strong>${r.total.toLocaleString('th-TH')}</strong></td>
+          <td class="text-ok">${r.ok.toLocaleString('th-TH')}</td>
+          <td class="${r.fail > 0 ? 'text-fail' : 'muted'}">${r.fail.toLocaleString('th-TH')}</td>
+          <td><span class="rate-pill">${r.rate}%</span></td>
+          <td>${r.daysCount} วัน</td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function renderDailyChart() {
@@ -449,7 +715,7 @@
 
     const byDay = new Map();
     filteredRecords.forEach((rec) => {
-      const key = toDayKey(rec.checkedAt);
+      const key = rec.dayKey;
       if (!key) return;
       if (!byDay.has(key)) byDay.set(key, { key, ok: 0, fail: 0 });
       const entry = byDay.get(key);
@@ -459,7 +725,7 @@
 
     const days = Array.from(byDay.values())
       .sort((a, b) => a.key.localeCompare(b.key))
-      .slice(-14); // Show up to 14 recent active days for crisp readability
+      .slice(-14);
 
     const maxVal = Math.max(1, ...days.map((d) => d.ok + d.fail));
     const svgW = 620;
@@ -538,16 +804,16 @@
         <div class="donut-stats">
           <div class="donut-stat-row">
             <span class="legend-item"><i class="dot ok"></i>เครื่องหมายเช็คถูก</span>
-            <strong>${okCount} ครั้ง</strong>
+            <strong>${okCount.toLocaleString('th-TH')} ครั้ง</strong>
           </div>
           <div class="donut-stat-row">
             <span class="legend-item"><i class="dot fail"></i>เครื่องหมายกากบาท</span>
-            <strong>${failCount} ครั้ง</strong>
+            <strong>${failCount.toLocaleString('th-TH')} ครั้ง</strong>
           </div>
           ${otherCount > 0 ? `
           <div class="donut-stat-row">
             <span class="legend-item"><i class="dot neutral"></i>อื่นๆ</span>
-            <strong>${otherCount} ครั้ง</strong>
+            <strong>${otherCount.toLocaleString('th-TH')} ครั้ง</strong>
           </div>` : ''}
         </div>
       </div>
@@ -634,7 +900,7 @@
             <span class="history-mark ${badgeClass}">${badgeLabel}</span>
           </div>
           <div class="location-card-meta">
-            ตรวจแล้ว ${item.total} ครั้ง (✓ ${item.ok} / ✕ ${item.fail})
+            ตรวจแล้ว ${item.total.toLocaleString('th-TH')} ครั้ง (✓ ${item.ok} / ✕ ${item.fail})
           </div>
           <div class="location-card-meta">
             ล่าสุดโดย ${escapeHtml(item.latestRecord.staff)} • ${escapeHtml(formatThaiDateTime(item.latestRecord.checkedAt))}
@@ -645,13 +911,26 @@
   }
 
   function renderTable() {
-    el.tableCount.textContent = filteredRecords.length;
-    if (filteredRecords.length === 0) {
+    const total = filteredRecords.length;
+    el.tableCount.textContent = total.toLocaleString('th-TH');
+
+    if (total === 0) {
       el.recordsTableBody.innerHTML = '<tr><td colspan="5" class="table-empty">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
+      el.paginationBar.classList.add('hidden');
       return;
     }
 
-    el.recordsTableBody.innerHTML = filteredRecords.slice(0, 200).map((rec) => {
+    const pageSizeVal = el.pageSizeSelect.value;
+    const showAll = pageSizeVal === 'all';
+    const pageSize = showAll ? total : Number(pageSizeVal);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    const startIdx = showAll ? 0 : (currentPage - 1) * pageSize;
+    const endIdx = showAll ? total : Math.min(total, startIdx + pageSize);
+    const slice = filteredRecords.slice(startIdx, endIdx);
+
+    el.recordsTableBody.innerHTML = slice.map((rec) => {
       const fail = isFailMark(rec.mark);
       const badge = fail
         ? '<span class="history-mark fail">✕ เครื่องหมายกากบาท</span>'
@@ -671,6 +950,15 @@
         </tr>
       `;
     }).join('');
+
+    if (showAll || totalPages <= 1) {
+      el.paginationBar.classList.add('hidden');
+    } else {
+      el.paginationBar.classList.remove('hidden');
+      el.paginationInfo.textContent = `แสดงรายการที่ ${startIdx + 1}–${endIdx} จากทั้งหมด ${total.toLocaleString('th-TH')} รายการ (หน้า ${currentPage}/${totalPages})`;
+      el.prevPageBtn.disabled = currentPage <= 1;
+      el.nextPageBtn.disabled = currentPage >= totalPages;
+    }
   }
 
   function csvSafeCell(value) {
@@ -681,32 +969,53 @@
     return `"${str.replace(/"/g, '""')}"`;
   }
 
-  function exportFilteredCsv() {
-    if (filteredRecords.length === 0) {
+  function downloadCsv(filename, headers, rows) {
+    if (rows.length === 0) {
       showToast('ไม่มีข้อมูลสำหรับส่งออก', 'warning');
       return;
     }
-    const headers = ['วัน-เวลาที่ตรวจ', 'เจ้าหน้าที่', 'สถานะหน้าเครื่อง', 'จุดติดตั้ง', 'รายการตรวจย่อย', 'หมายเหตุ'];
-    const rows = filteredRecords.map((r) => [
-      formatThaiDateTime(r.checkedAt),
-      r.staff,
-      r.mark,
-      r.location,
-      (r.subChecks || []).join('; '),
-      r.notes || ''
-    ].map(csvSafeCell).join(','));
-
-    const csv = `\uFEFF${headers.map(csvSafeCell).join(',')}\r\n${rows.join('\r\n')}`;
+    const csv = `\uFEFF${headers.map(csvSafeCell).join(',')}\r\n${rows.map((r) => r.map(csvSafeCell).join(',')).join('\r\n')}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `aed-dashboard-summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว', 'success');
+    showToast(`ส่งออก ${filename} เรียบร้อยแล้ว`, 'success');
+  }
+
+  function exportFilteredCsv() {
+    downloadCsv(
+      `aed-records-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['วัน-เวลาที่ตรวจ', 'เจ้าหน้าที่', 'สถานะหน้าเครื่อง', 'จุดติดตั้ง', 'รายการตรวจย่อย', 'หมายเหตุ'],
+      filteredRecords.map((r) => [
+        formatThaiDateTime(r.checkedAt),
+        r.staff,
+        r.mark,
+        r.location,
+        (r.subChecks || []).join('; '),
+        r.notes || ''
+      ])
+    );
+  }
+
+  function exportYearlyCsv() {
+    downloadCsv(
+      `aed-summary-yearly-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['ปี (ค.ศ.)', 'ปี (พ.ศ.)', 'ตรวจทั้งหมด', 'เครื่องหมายเช็คถูก', 'เครื่องหมายกากบาท', 'อัตราความพร้อม (%)', 'จำนวนวันที่มีการตรวจ'],
+      yearlySummaryRows.map((r) => [r.year, r.thaiYear, r.total, r.ok, r.fail, r.rate, r.daysCount])
+    );
+  }
+
+  function exportMonthlyCsv() {
+    downloadCsv(
+      `aed-summary-monthly-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['เดือน / ปี', 'ตรวจทั้งหมด', 'เครื่องหมายเช็คถูก', 'เครื่องหมายกากบาท', 'อัตราความพร้อม (%)', 'จำนวนวันที่มีการตรวจ'],
+      monthlySummaryRows.map((r) => [r.label, r.total, r.ok, r.fail, r.rate, r.daysCount])
+    );
   }
 
   function unlockDashboard() {
@@ -751,13 +1060,18 @@
     el.useLocalBtn.addEventListener('click', () => loadDashboardData(true));
     el.printReportBtn.addEventListener('click', () => window.print());
     el.exportDashboardCsvBtn.addEventListener('click', exportFilteredCsv);
+    el.exportYearlyCsvBtn.addEventListener('click', exportYearlyCsv);
+    el.exportMonthlyCsvBtn.addEventListener('click', exportMonthlyCsv);
 
     el.datePreset.addEventListener('change', () => {
       el.customDateWrap.classList.toggle('hidden', el.datePreset.value !== 'custom');
+      currentPage = 1;
       applyFiltersAndRender();
     });
 
     [
+      el.yearFilter,
+      el.monthFilter,
       el.startDateInput,
       el.endDateInput,
       el.locationFilter,
@@ -765,8 +1079,58 @@
       el.markFilter,
       el.tableSearchInput
     ].forEach((input) => {
-      input.addEventListener('input', applyFiltersAndRender);
-      input.addEventListener('change', applyFiltersAndRender);
+      input.addEventListener('input', () => {
+        currentPage = 1;
+        applyFiltersAndRender();
+      });
+      input.addEventListener('change', () => {
+        currentPage = 1;
+        applyFiltersAndRender();
+      });
+    });
+
+    // Clickable year row -> filter/toggle year
+    el.yearlyTableBody.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-year]');
+      if (!tr) return;
+      const y = tr.dataset.year;
+      el.yearFilter.value = el.yearFilter.value === y ? 'all' : y;
+      el.datePreset.value = 'all';
+      el.customDateWrap.classList.add('hidden');
+      currentPage = 1;
+      applyFiltersAndRender();
+    });
+
+    // Clickable month row -> filter/toggle month & year
+    el.monthlyTableBody.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-month]');
+      if (!tr) return;
+      const y = tr.dataset.year;
+      const m = tr.dataset.month;
+      const same = el.yearFilter.value === y && el.monthFilter.value === m;
+      el.yearFilter.value = same ? 'all' : y;
+      el.monthFilter.value = same ? 'all' : m;
+      el.datePreset.value = 'all';
+      el.customDateWrap.classList.add('hidden');
+      currentPage = 1;
+      applyFiltersAndRender();
+    });
+
+    el.pageSizeSelect.addEventListener('change', () => {
+      currentPage = 1;
+      renderTable();
+    });
+
+    el.prevPageBtn.addEventListener('click', () => {
+      if (currentPage > 1) {
+        currentPage -= 1;
+        renderTable();
+      }
+    });
+
+    el.nextPageBtn.addEventListener('click', () => {
+      currentPage += 1;
+      renderTable();
     });
   }
 
@@ -779,4 +1143,3 @@
 
   init();
 })();
-

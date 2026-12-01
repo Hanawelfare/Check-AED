@@ -64,6 +64,9 @@
     kpiInspectors: document.getElementById('kpiInspectors'),
     kpiDaysSub: document.getElementById('kpiDaysSub'),
     // Yearly & Monthly Summaries
+    yearTabsBar: document.getElementById('yearTabsBar'),
+    monthlyCardTitle: document.getElementById('monthlyCardTitle'),
+    perYearCardsGrid: document.getElementById('perYearCardsGrid'),
     yearlyChartContainer: document.getElementById('yearlyChartContainer'),
     yearlyTableBody: document.getElementById('yearlyTableBody'),
     exportYearlyCsvBtn: document.getElementById('exportYearlyCsvBtn'),
@@ -449,14 +452,43 @@
     filteredRecords = allRecords.filter((rec) => matchesCommonFilters(rec));
     el.printMeta.textContent = `พิมพ์เมื่อ: ${formatThaiDateTime(new Date().toISOString())} | จำนวน ${filteredRecords.length} รายการ`;
 
+    renderYearTabs();
     renderKPIs();
     renderYearlySummary();
     renderMonthlySummary();
+    renderPerYearMonthlyCards();
     renderDailyChart();
     renderDonutChart();
     renderInspectorBreakdown();
     renderLocationBreakdown();
     renderTable();
+  }
+
+  function renderYearTabs() {
+    const baseRecords = allRecords.filter((rec) => matchesCommonFilters(rec, { ignoreYear: true, ignoreMonth: true }));
+    const countsByYear = new Map();
+    baseRecords.forEach((rec) => {
+      countsByYear.set(rec.year, (countsByYear.get(rec.year) || 0) + 1);
+    });
+
+    const yearsDesc = Array.from(countsByYear.keys()).sort((a, b) => b - a);
+    const activeYear = el.yearFilter.value;
+
+    const allTab = `
+      <button type="button" class="year-tab ${activeYear === 'all' ? 'active' : ''}" data-year="all">
+        <span>ทุกปี</span>
+        <span class="year-tab-count">${baseRecords.length.toLocaleString('th-TH')}</span>
+      </button>
+    `;
+
+    const yearTabs = yearsDesc.map((y) => `
+      <button type="button" class="year-tab ${String(y) === activeYear ? 'active' : ''}" data-year="${y}">
+        <span>ปี ${y} <small>(${y + 543})</small></span>
+        <span class="year-tab-count">${countsByYear.get(y).toLocaleString('th-TH')}</span>
+      </button>
+    `).join('');
+
+    el.yearTabsBar.innerHTML = allTab + yearTabs;
   }
 
   function renderKPIs() {
@@ -691,6 +723,9 @@
 
     const selectedYear = el.yearFilter.value;
     const selectedMonth = el.monthFilter.value;
+    el.monthlyCardTitle.textContent = selectedYear === 'all'
+      ? 'สรุปแยกรายเดือน (ทุกปี)'
+      : `สรุปแยกรายเดือน (ปี ${selectedYear} / พ.ศ. ${Number(selectedYear) + 543})`;
     el.monthlyTableBody.innerHTML = monthlySummaryRows.map((r) => {
       const isActive = (selectedYear === 'all' || String(r.year) === selectedYear) &&
         String(r.month) === selectedMonth;
@@ -703,6 +738,143 @@
           <td><span class="rate-pill">${r.rate}%</span></td>
           <td>${r.daysCount} วัน</td>
         </tr>
+      `;
+    }).join('');
+  }
+
+  function renderPerYearMonthlyCards() {
+    const baseRecords = allRecords.filter((rec) => matchesCommonFilters(rec, { ignoreMonth: true }));
+    if (baseRecords.length === 0) {
+      el.perYearCardsGrid.innerHTML = '<div class="card chart-empty">ไม่มีข้อมูลตามเงื่อนไขที่เลือก</div>';
+      return;
+    }
+
+    const byYear = new Map();
+    baseRecords.forEach((rec) => {
+      if (!byYear.has(rec.year)) {
+        const months = Array.from({ length: 12 }, (_, m) => ({
+          month: m,
+          total: 0,
+          ok: 0,
+          fail: 0,
+          days: new Set()
+        }));
+        byYear.set(rec.year, { year: rec.year, total: 0, ok: 0, fail: 0, months });
+      }
+      const yEntry = byYear.get(rec.year);
+      yEntry.total += 1;
+      const mEntry = yEntry.months[rec.month];
+      mEntry.total += 1;
+      if (isFailMark(rec.mark)) {
+        yEntry.fail += 1;
+        mEntry.fail += 1;
+      } else if (isOkMark(rec.mark)) {
+        yEntry.ok += 1;
+        mEntry.ok += 1;
+      }
+      if (rec.dayKey) mEntry.days.add(rec.dayKey);
+    });
+
+    const yearsDesc = Array.from(byYear.values()).sort((a, b) => b.year - a.year);
+    const selectedYear = el.yearFilter.value;
+    const selectedMonth = el.monthFilter.value;
+
+    el.perYearCardsGrid.innerHTML = yearsDesc.map((yObj) => {
+      const rate = yObj.total > 0 ? Math.round((yObj.ok / yObj.total) * 100) : 0;
+      const maxMonthTotal = Math.max(1, ...yObj.months.map((m) => m.total));
+
+      // Mini 12-month SVG bar chart
+      const svgW = 480;
+      const svgH = 120;
+      const padL = 28;
+      const padR = 8;
+      const padT = 14;
+      const padB = 24;
+      const plotW = svgW - padL - padR;
+      const plotH = svgH - padT - padB;
+      const slotW = plotW / 12;
+      const barW = Math.min(22, slotW * 0.58);
+
+      const bars = yObj.months.map((m, idx) => {
+        const cx = padL + slotW * idx + slotW / 2;
+        const x = cx - barW / 2;
+        const okH = (m.ok / maxMonthTotal) * plotH;
+        const failH = (m.fail / maxMonthTotal) * plotH;
+        const okY = padT + plotH - okH;
+        const failY = okY - failH;
+        const topY = Math.min(okY, failY);
+
+        return `
+          <g>
+            <title>${THAI_MONTHS[m.month]} ${yObj.year}: ทั้งหมด ${m.total} ครั้ง (เช็คถูก ${m.ok}, กากบาท ${m.fail}, ${m.days.size} วัน)</title>
+            ${m.total === 0 ? `<rect x="${x}" y="${padT + plotH - 2}" width="${barW}" height="2" rx="1" fill="#e2e8f0"/>` : ''}
+            ${m.ok > 0 ? `<rect x="${x}" y="${okY}" width="${barW}" height="${okH}" rx="3" fill="#0f766e"/>` : ''}
+            ${m.fail > 0 ? `<rect x="${x}" y="${failY}" width="${barW}" height="${failH}" rx="3" fill="#dc2626"/>` : ''}
+            ${m.total > 0 ? `<text x="${cx}" y="${Math.max(10, topY - 3)}" text-anchor="middle" font-size="9" font-weight="600" fill="#334155">${m.total}</text>` : ''}
+            <text x="${cx}" y="${svgH - 7}" text-anchor="middle" font-size="9.5" fill="#64748b">${THAI_MONTHS_SHORT[idx]}</text>
+          </g>
+        `;
+      }).join('');
+
+      const rowsHtml = yObj.months.map((m) => {
+        const mRate = m.total > 0 ? Math.round((m.ok / m.total) * 100) : 0;
+        const isRowActive = (selectedYear === 'all' || String(yObj.year) === selectedYear) &&
+          String(m.month) === selectedMonth;
+        const emptyClass = m.total === 0 ? 'month-empty' : '';
+        return `
+          <tr class="clickable-row ${isRowActive ? 'row-active' : ''} ${emptyClass}" data-year="${yObj.year}" data-month="${m.month}" title="คลิกเพื่อดูรายการของ ${THAI_MONTHS[m.month]} ${yObj.year}">
+            <td><strong>${THAI_MONTHS[m.month]}</strong></td>
+            <td>${m.total > 0 ? `<strong>${m.total}</strong>` : '-'}</td>
+            <td class="${m.ok > 0 ? 'text-ok' : ''}">${m.ok > 0 ? m.ok : '-'}</td>
+            <td class="${m.fail > 0 ? 'text-fail' : ''}">${m.fail > 0 ? m.fail : '-'}</td>
+            <td>${m.total > 0 ? `<span class="rate-pill">${mRate}%</span>` : '-'}</td>
+            <td>${m.days.size > 0 ? `${m.days.size} วัน` : '-'}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const isSingleYear = selectedYear === String(yObj.year);
+
+      return `
+        <article class="card per-year-card">
+          <div class="card-header">
+            <div>
+              <h3>ปี ${yObj.year} <span class="muted">(พ.ศ. ${yObj.year + 543})</span></h3>
+              <div class="per-year-badges">
+                <span class="year-stat-pill">ทั้งหมด ${yObj.total.toLocaleString('th-TH')} ครั้ง</span>
+                <span class="year-stat-pill ok">✓ ${yObj.ok.toLocaleString('th-TH')}</span>
+                ${yObj.fail > 0 ? `<span class="year-stat-pill fail">✕ ${yObj.fail.toLocaleString('th-TH')}</span>` : ''}
+                <span class="year-stat-pill">ความพร้อม ${rate}%</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm filter-this-year-btn no-print" data-year="${yObj.year}">
+              ${isSingleYear ? 'แสดงทุกปี' : 'ดูเฉพาะปีนี้'}
+            </button>
+          </div>
+          <div class="svg-chart-wrap">
+            <svg viewBox="0 0 ${svgW} ${svgH}" class="svg-chart mini-year-svg" role="img" aria-label="กราฟรายเดือนปี ${yObj.year}">
+              <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#cbd5e1"/>
+              ${bars}
+            </svg>
+          </div>
+          <div class="table-responsive period-table-wrap">
+            <table class="data-table compact-table">
+              <thead>
+                <tr>
+                  <th>เดือน</th>
+                  <th>ทั้งหมด</th>
+                  <th>เช็คถูก</th>
+                  <th>กากบาท</th>
+                  <th>ความพร้อม</th>
+                  <th>วันตรวจ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
+          </div>
+        </article>
       `;
     }).join('');
   }
@@ -1089,12 +1261,52 @@
       });
     });
 
+    // Year switcher tabs
+    el.yearTabsBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('.year-tab[data-year]');
+      if (!btn) return;
+      el.yearFilter.value = btn.dataset.year;
+      el.monthFilter.value = 'all';
+      el.datePreset.value = 'all';
+      el.customDateWrap.classList.add('hidden');
+      currentPage = 1;
+      applyFiltersAndRender();
+    });
+
+    // Per-year cards: filter whole year button or click month row
+    el.perYearCardsGrid.addEventListener('click', (e) => {
+      const yearBtn = e.target.closest('.filter-this-year-btn[data-year]');
+      if (yearBtn) {
+        const y = yearBtn.dataset.year;
+        el.yearFilter.value = el.yearFilter.value === y ? 'all' : y;
+        el.monthFilter.value = 'all';
+        el.datePreset.value = 'all';
+        el.customDateWrap.classList.add('hidden');
+        currentPage = 1;
+        applyFiltersAndRender();
+        return;
+      }
+
+      const tr = e.target.closest('tr[data-month]');
+      if (!tr) return;
+      const y = tr.dataset.year;
+      const m = tr.dataset.month;
+      const same = el.yearFilter.value === y && el.monthFilter.value === m;
+      el.yearFilter.value = same ? 'all' : y;
+      el.monthFilter.value = same ? 'all' : m;
+      el.datePreset.value = 'all';
+      el.customDateWrap.classList.add('hidden');
+      currentPage = 1;
+      applyFiltersAndRender();
+    });
+
     // Clickable year row -> filter/toggle year
     el.yearlyTableBody.addEventListener('click', (e) => {
       const tr = e.target.closest('tr[data-year]');
       if (!tr) return;
       const y = tr.dataset.year;
       el.yearFilter.value = el.yearFilter.value === y ? 'all' : y;
+      el.monthFilter.value = 'all';
       el.datePreset.value = 'all';
       el.customDateWrap.classList.add('hidden');
       currentPage = 1;

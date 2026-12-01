@@ -98,6 +98,13 @@
       <div id="fetchStatusBanner" class="fetch-banner hidden"></div>
     </section>
 
+    <!-- Prominent Year Switcher Tabs -->
+    <section class="year-tabs-section no-print" aria-label="เลือกดูข้อมูลแยกตามปี">
+      <div id="yearTabsBar" class="year-tabs-bar">
+        <button type="button" class="year-tab active" data-year="all">ทุกปี</button>
+      </div>
+    </section>
+
     <!-- Filters -->
     <section class="card filter-card no-print">
       <div class="dashboard-filters">
@@ -240,7 +247,7 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>สรุปแยกรายเดือน</h2>
+            <h2 id="monthlyCardTitle">สรุปแยกรายเดือน</h2>
             <p class="muted">สรุปจำนวนครั้งที่ตรวจ สถานะ และจำนวนวันที่มีการตรวจในแต่ละเดือน</p>
           </div>
           <button type="button" id="exportMonthlyCsvBtn" class="btn btn-secondary btn-sm no-print">CSV รายเดือน</button>
@@ -262,6 +269,17 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- Per-Year 12-Month Breakdown Cards (2023, 2024, 2025, 2026...) -->
+    <section class="per-year-section">
+      <div class="section-heading-row">
+        <div>
+          <h2>สรุปรายเดือนแยกเป็นรายปี (12 เดือนต่อปี)</h2>
+          <p class="muted">แสดงข้อมูลครบทั้ง 12 เดือน (ม.ค. – ธ.ค.) แยกตามแต่ละปี คลิกที่เดือนเพื่อดูรายละเอียด</p>
+        </div>
+      </div>
+      <div id="perYearCardsGrid" class="per-year-grid"></div>
     </section>
 
     <!-- Charts Grid -->

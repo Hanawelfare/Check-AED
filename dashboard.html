@@ -104,11 +104,37 @@
         <div class="field-group">
           <label for="datePreset" class="field-label">ช่วงเวลา</label>
           <select id="datePreset" class="input input-sm">
-            <option value="all">ทั้งหมด</option>
+            <option value="all" selected>ทั้งหมด (2023 - ปัจจุบัน)</option>
             <option value="today">วันนี้</option>
-            <option value="7d" selected>7 วันล่าสุด</option>
+            <option value="7d">7 วันล่าสุด</option>
             <option value="30d">30 วันล่าสุด</option>
             <option value="custom">กำหนดเอง</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label for="yearFilter" class="field-label">ปี (ค.ศ. / พ.ศ.)</label>
+          <select id="yearFilter" class="input input-sm">
+            <option value="all">ทุกปี</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label for="monthFilter" class="field-label">เดือน</label>
+          <select id="monthFilter" class="input input-sm">
+            <option value="all">ทุกเดือน</option>
+            <option value="0">มกราคม</option>
+            <option value="1">กุมภาพันธ์</option>
+            <option value="2">มีนาคม</option>
+            <option value="3">เมษายน</option>
+            <option value="4">พฤษภาคม</option>
+            <option value="5">มิถุนายน</option>
+            <option value="6">กรกฎาคม</option>
+            <option value="7">สิงหาคม</option>
+            <option value="8">กันยายน</option>
+            <option value="9">ตุลาคม</option>
+            <option value="10">พฤศจิกายน</option>
+            <option value="11">ธันวาคม</option>
           </select>
         </div>
 
@@ -183,6 +209,61 @@
       </div>
     </section>
 
+    <!-- Yearly & Monthly Summary Section -->
+    <section class="charts-grid period-grid">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>สรุปแยกรายปี (2023 - ปัจจุบัน)</h2>
+            <p class="muted">คลิกที่ปีเพื่อกรองดูข้อมูลเฉพาะปีนั้น หรือดูภาพรวมรายปี</p>
+          </div>
+          <button type="button" id="exportYearlyCsvBtn" class="btn btn-secondary btn-sm no-print">CSV รายปี</button>
+        </div>
+        <div id="yearlyChartContainer" class="svg-chart-wrap"></div>
+        <div class="table-responsive period-table-wrap">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th>ปี (ค.ศ. / พ.ศ.)</th>
+                <th>ตรวจทั้งหมด</th>
+                <th>เช็คถูก</th>
+                <th>กากบาท</th>
+                <th>ความพร้อม</th>
+                <th>วันที่มีการตรวจ</th>
+              </tr>
+            </thead>
+            <tbody id="yearlyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>สรุปแยกรายเดือน</h2>
+            <p class="muted">สรุปจำนวนครั้งที่ตรวจ สถานะ และจำนวนวันที่มีการตรวจในแต่ละเดือน</p>
+          </div>
+          <button type="button" id="exportMonthlyCsvBtn" class="btn btn-secondary btn-sm no-print">CSV รายเดือน</button>
+        </div>
+        <div id="monthlyChartContainer" class="svg-chart-wrap"></div>
+        <div class="table-responsive period-table-wrap monthly-scroll">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th>เดือน / ปี</th>
+                <th>ทั้งหมด</th>
+                <th>เช็คถูก</th>
+                <th>กากบาท</th>
+                <th>ความพร้อม</th>
+                <th>จำนวนวัน</th>
+              </tr>
+            </thead>
+            <tbody id="monthlyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- Charts Grid -->
     <section class="charts-grid">
       <div class="card chart-card">
@@ -241,6 +322,11 @@
           <p class="muted" id="lastSyncText">อัปเดตล่าสุด: -</p>
         </div>
         <div class="header-actions no-print">
+          <select id="pageSizeSelect" class="input input-sm" aria-label="จำนวนแถวต่อหน้า">
+            <option value="50" selected>แสดง 50 รายการ</option>
+            <option value="100">แสดง 100 รายการ</option>
+            <option value="all">แสดงทั้งหมด</option>
+          </select>
           <button type="button" id="exportDashboardCsvBtn" class="btn btn-secondary btn-sm">ส่งออก CSV</button>
         </div>
       </div>
@@ -262,6 +348,14 @@
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div id="paginationBar" class="pagination-bar no-print hidden">
+        <span id="paginationInfo" class="muted"></span>
+        <div class="pagination-buttons">
+          <button type="button" id="prevPageBtn" class="btn btn-secondary btn-sm">← ก่อนหน้า</button>
+          <button type="button" id="nextPageBtn" class="btn btn-secondary btn-sm">ถัดไป →</button>
+        </div>
       </div>
     </section>
   </div>

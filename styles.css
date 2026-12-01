@@ -1333,13 +1333,84 @@ a.btn {
   margin-bottom: 16px;
 }
 
+/* Yearly & Monthly Period Summary + Pagination */
+.period-grid {
+  grid-template-columns: 0.9fr 1.1fr;
+}
+
+.period-table-wrap {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.monthly-scroll {
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.compact-table th,
+.compact-table td {
+  padding: 8px 10px;
+  font-size: 0.83rem;
+}
+
+.clickable-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.clickable-row:hover {
+  background: #f0fdfa !important;
+}
+
+.row-active {
+  background: #ccfbf1 !important;
+}
+
+.text-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.text-fail {
+  color: var(--fail);
+  font-weight: 700;
+}
+
+.rate-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-buttons {
+  display: flex;
+  gap: 8px;
+}
+
 @media (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .charts-grid,
-  .breakdown-grid {
+  .breakdown-grid,
+  .period-grid {
     grid-template-columns: 1fr;
   }
 

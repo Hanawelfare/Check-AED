@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบตรวจสอบเครื่อง AED | AED Inspection System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+            <path d="M13 7.5 10.5 12h3L11 16.5"/>
+          </svg>
+        </div>
+        <div>
+          <h1>ระบบตรวจสอบเครื่อง AED</h1>
+          <p class="brand-sub">บันทึกการตรวจเช็คสภาพเครื่องกระตุกหัวใจไฟฟ้าอัตโนมัติ &amp; แจ้งเตือน Telegram</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="latestStatusPill" class="status-pill status-neutral">
+          <span class="status-dot"></span>
+          <span id="latestStatusText">ยังไม่มีข้อมูลการตรวจ</span>
+        </div>
+        <button type="button" id="openSettingsBtn" class="btn btn-ghost" aria-label="ตั้งค่าระบบ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+          </svg>
+          <span>ตั้งค่า</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs (Mobile-friendly) -->
+    <nav class="tab-bar" role="tablist" aria-label="เมนูหลัก">
+      <button type="button" class="tab-btn active" data-tab="inspect" role="tab" aria-selected="true">
+        แบบฟอร์มเช็คเครื่อง AED
+      </button>
+      <button type="button" class="tab-btn" data-tab="history" role="tab" aria-selected="false">
+        ประวัติการตรวจ <span id="historyBadge" class="badge">0</span>
+      </button>
+    </nav>
+
+    <main class="main-grid">
+      <!-- Inspection Form Panel -->
+      <section id="inspectPanel" class="card form-card tab-panel active" role="tabpanel">
+        <div class="card-header">
+          <div>
+            <h2>ฟอร์มเช็คเครื่อง AED</h2>
+            <p class="muted">กรุณาตรวจสอบหน้าเครื่อง AED และบันทึกผลการตรวจ ข้อมูลจะถูกส่งแจ้งเตือนเข้า Telegram ทันที</p>
+          </div>
+          <div class="clock-chip" id="liveClock">--:--</div>
+        </div>
+
+        <form id="aedForm" novalidate>
+          <!-- Question 1: Inspector Name -->
+          <div class="form-section">
+            <div class="section-title">
+              <label>1. ชื่อเจ้าหน้าที่ที่เช็คเครื่อง AED <span class="req">*</span></label>
+            </div>
+            <div id="staffGrid" class="staff-grid" role="radiogroup" aria-label="ชื่อเจ้าหน้าที่ที่เช็คเครื่อง AED">
+              <!-- Populated dynamically by app.js -->
+            </div>
+            <div id="otherStaffWrap" class="other-input-wrap hidden">
+              <input
+                type="text"
+                id="otherStaffInput"
+                class="input"
+                placeholder="ระบุชื่อ-นามสกุล เจ้าหน้าที่..."
+                autocomplete="name"
+              >
+            </div>
+            <p id="staffError" class="field-error hidden">กรุณาเลือกหรือระบุชื่อเจ้าหน้าที่</p>
+          </div>
+
+          <!-- Question 2: Indicator Mark on AED Front -->
+          <div class="form-section">
+            <div class="section-title">
+              <label>2. เครื่องหมายที่ระบุหน้าเครื่อง AED <span class="req">*</span></label>
+            </div>
+            <div class="status-choice-grid" role="radiogroup" aria-label="เครื่องหมายที่ระบุหน้าเครื่อง AED">
+              <label class="choice-card choice-ok">
+                <input type="radio" name="aedMark" value="เครื่องหมายเช็คถูก">
+                <div class="choice-content">
+                  <div class="choice-icon ok" aria-hidden="true">✓</div>
+                  <div>
+                    <div class="choice-title">เครื่องหมายเช็คถูก</div>
+                    <div class="choice-desc">เครื่องพร้อมใช้งานปกติ</div>
+                  </div>
+                </div>
+              </label>
+
+              <label class="choice-card choice-fail">
+                <input type="radio" name="aedMark" value="เครื่องหมายกากบาท">
+                <div class="choice-content">
+                  <div class="choice-icon fail" aria-hidden="true">✕</div>
+                  <div>
+                    <div class="choice-title">เครื่องหมายกากบาท</div>
+                    <div class="choice-desc">พบความผิดปกติ / ต้องตรวจสอบ</div>
+                  </div>
+                </div>
+              </label>
+            </div>
+            <p id="markError" class="field-error hidden">กรุณาเลือกเครื่องหมายที่ระบุหน้าเครื่อง AED</p>
+          </div>
+
+          <!-- Optional Extra Details -->
+          <div class="form-section optional-box">
+            <div class="section-title">
+              <label>3. ข้อมูลประกอบเพิ่มเติม <span class="opt-tag">(ไม่บังคับ)</span></label>
+            </div>
+
+            <div class="two-col">
+              <div class="field-group">
+                <label for="locationSelect" class="field-label">จุดติดตั้ง / เครื่อง AED</label>
+                <select id="locationSelect" class="input">
+                  <!-- Populated by app.js -->
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="checkTimeInput" class="field-label">วัน-เวลาที่ตรวจ</label>
+                <input type="datetime-local" id="checkTimeInput" class="input">
+              </div>
+            </div>
+
+            <div class="quick-checks">
+              <span class="field-label">รายการตรวจย่อย (ติ๊กเมื่อตรวจสอบแล้ว):</span>
+              <div class="chip-row">
+                <label class="check-chip">
+                  <input type="checkbox" name="subCheck" value="แบตเตอรี่ปกติ">
+                  <span>แบตเตอรี่ปกติ</span>
+                </label>
+                <label class="check-chip">
+                  <input type="checkbox" name="subCheck" value="แผ่นแปะ (Pads) ไม่หมดอายุ">
+                  <span>แผ่นแปะ (Pads) ไม่หมดอายุ</span>
+                </label>
+                <label class="check-chip">
+                  <input type="checkbox" name="subCheck" value="อุปกรณ์เสริมครบ / ตู้สะอาด">
+                  <span>อุปกรณ์เสริมครบ / ตู้สะอาด</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="notesInput" class="field-label" id="notesLabel">หมายเหตุ / รายละเอียดเพิ่มเติม</label>
+              <textarea
+                id="notesInput"
+                class="input textarea"
+                rows="2"
+                placeholder="เช่น อาการที่พบ แบตเตอรี่ใกล้หมด เสียงเตือน หรือหมายเหตุอื่นๆ..."
+              ></textarea>
+            </div>
+          </div>
+
+          <!-- Submit Bar -->
+          <div class="submit-bar">
+            <div class="telegram-target-info" id="telegramTargetInfo">
+              <span class="tg-dot"></span>
+              <span>แจ้งเตือนไปยัง Telegram</span>
+            </div>
+            <div class="submit-buttons">
+              <button type="button" id="resetFormBtn" class="btn btn-secondary">ล้างค่า</button>
+              <button type="submit" id="submitBtn" class="btn btn-primary">
+                <span class="btn-label">บันทึกและส่ง Telegram</span>
+                <span class="spinner hidden" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- History & Summary Panel -->
+      <section id="historyPanel" class="card history-card tab-panel" role="tabpanel">
+        <div class="card-header">
+          <div>
+            <h2>สรุปและประวัติการตรวจสอบ</h2>
+            <p class="muted">บันทึกทั้งหมดในเครื่องนี้ พร้อมสถานะการส่งแจ้งเตือนเข้า Telegram</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" id="exportCsvBtn" class="btn btn-secondary btn-sm">ส่งออก CSV</button>
+            <button type="button" id="clearHistoryBtn" class="btn btn-danger-ghost btn-sm">ล้างประวัติ</button>
+          </div>
+        </div>
+
+        <!-- KPI Stats -->
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">ตรวจทั้งหมด</span>
+            <strong id="statTotal" class="stat-value">0</strong>
+          </div>
+          <div class="stat-box stat-ok">
+            <span class="stat-label">เช็คถูก (ปกติ)</span>
+            <strong id="statOk" class="stat-value">0</strong>
+          </div>
+          <div class="stat-box stat-fail">
+            <span class="stat-label">กากบาท (ผิดปกติ)</span>
+            <strong id="statFail" class="stat-value">0</strong>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="filter-bar">
+          <input type="search" id="searchInput" class="input input-sm" placeholder="ค้นหาชื่อเจ้าหน้าที่, จุดติดตั้ง, หมายเหตุ...">
+          <select id="statusFilter" class="input input-sm filter-select" aria-label="กรองตามสถานะ">
+            <option value="all">ทุกสถานะ</option>
+            <option value="เครื่องหมายเช็คถูก">เช็คถูกเท่านั้น</option>
+            <option value="เครื่องหมายกากบาท">กากบาทเท่านั้น</option>
+          </select>
+        </div>
+
+        <!-- History List -->
+        <div id="historyList" class="history-list">
+          <div class="empty-state">
+            <p>ยังไม่มีประวัติการตรวจเครื่อง AED</p>
+            <span>เมื่อบันทึกการตรวจ รายการจะแสดงที่นี่</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsTitle">ตั้งค่าระบบและ Telegram</h3>
+        <button type="button" id="closeSettingsBtn" class="icon-close" aria-label="ปิดหน้าต่าง">&times;</button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="field-group">
+          <label for="botTokenInput" class="field-label">Telegram Bot Token</label>
+          <input type="text" id="botTokenInput" class="input" required placeholder="123456:ABC-DEF...">
+        </div>
+
+        <div class="field-group">
+          <label for="chatIdInput" class="field-label">Telegram Chat ID</label>
+          <input type="text" id="chatIdInput" class="input" required placeholder="-4569407713">
+        </div>
+
+        <label class="toggle-row">
+          <input type="checkbox" id="enableTelegramInput">
+          <span>ส่งข้อความแจ้งเตือนเข้า Telegram อัตโนมัติเมื่อกดบันทึก</span>
+        </label>
+
+        <div class="tg-test-row">
+          <button type="button" id="verifyBotBtn" class="btn btn-secondary btn-sm">ตรวจสอบ Bot Token</button>
+          <button type="button" id="testMessageBtn" class="btn btn-secondary btn-sm">ส่งข้อความทดสอบเข้ากลุ่ม</button>
+        </div>
+        <div id="botVerifyResult" class="verify-result hidden"></div>
+
+        <hr class="divider">
+
+        <div class="field-group">
+          <label for="staffListInput" class="field-label">รายชื่อเจ้าหน้าที่ (บรรทัดละ 1 ชื่อ)</label>
+          <textarea id="staffListInput" class="input textarea" rows="5"></textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="locationsInput" class="field-label">จุดติดตั้ง / หมายเลขเครื่อง AED (บรรทัดละ 1 รายการ)</label>
+          <textarea id="locationsInput" class="input textarea" rows="3"></textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="gasUrlInput" class="field-label">Google Apps Script Web App URL <span class="opt-tag">(ไม่บังคับ — สำหรับบันทึกลง Google Sheets)</span></label>
+          <input type="url" id="gasUrlInput" class="input" placeholder="https://script.google.com/macros/s/.../exec">
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="resetConfigBtn" class="btn btn-danger-ghost btn-sm">คืนค่าเริ่มต้น</button>
+          <div class="modal-footer-right">
+            <button type="button" id="cancelSettingsBtn" class="btn btn-secondary">ยกเลิก</button>
+            <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+

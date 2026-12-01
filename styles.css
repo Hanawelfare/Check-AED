@@ -1403,6 +1403,128 @@ a.btn {
   gap: 8px;
 }
 
+/* Year Switcher Tabs & Per-Year 12-Month Cards */
+.year-tabs-section {
+  margin-bottom: 14px;
+}
+
+.year-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.year-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.year-tab small {
+  font-weight: 400;
+  opacity: 0.78;
+}
+
+.year-tab:hover {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+
+.year-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.year-tab-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.year-tab.active .year-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.per-year-section {
+  margin-bottom: 20px;
+}
+
+.section-heading-row {
+  margin: 4px 0 12px;
+}
+
+.section-heading-row h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.per-year-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.per-year-card h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.per-year-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.year-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.year-stat-pill.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok);
+}
+
+.year-stat-pill.fail {
+  background: var(--fail-bg);
+  border-color: var(--fail-border);
+  color: var(--fail);
+}
+
+.mini-year-svg {
+  min-width: 360px;
+}
+
+.month-empty td {
+  color: #94a3b8;
+}
+
 @media (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1410,7 +1532,8 @@ a.btn {
 
   .charts-grid,
   .breakdown-grid,
-  .period-grid {
+  .period-grid,
+  .per-year-grid {
     grid-template-columns: 1fr;
   }
 

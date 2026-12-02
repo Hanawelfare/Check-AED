@@ -37,6 +37,7 @@
     dataSourceLabel: document.getElementById('dataSourceLabel'),
     sheetSourceInput: document.getElementById('sheetSourceInput'),
     connectSheetBtn: document.getElementById('connectSheetBtn'),
+    useHistorySheetBtn: document.getElementById('useHistorySheetBtn'),
     useLocalBtn: document.getElementById('useLocalBtn'),
     refreshDataBtn: document.getElementById('refreshDataBtn'),
     printReportBtn: document.getElementById('printReportBtn'),
@@ -257,25 +258,7 @@
     };
   }
 
-  async function fetchFromAppsScript(url) {
-    const separator = url.includes('?') ? '&' : '?';
-    const targetUrl = `${url}${separator}passcode=${encodeURIComponent(PASSCODE)}`;
-    const res = await fetch(targetUrl, { method: 'GET' });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    if (!data.ok) {
-      throw new Error(data.error || 'ไม่สามารถอ่านข้อมูลจาก Apps Script ได้');
-    }
-    activeSourceMode = 'apps-script';
-    allRecords = (data.records || []).map(normalizeRecord);
-    allRecords.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime());
-    el.dataSourceLabel.textContent = `แหล่งข้อมูล: Google Sheet (${data.spreadsheetTitle || 'เชื่อมต่อแล้ว'} • ชีต ${data.sheetName || '-'})`;
-    setBanner(`เชื่อมต่อ Google Sheet สำเร็จ ดึงข้อมูลทั้งหมด ${allRecords.length} รายการ`, 'ok');
-  }
-
-  async function fetchFromGvizSheet(sheetInfo) {
+  async function readGvizRecords(sheetInfo) {
     const gidParam = sheetInfo.gid ? `&gid=${encodeURIComponent(sheetInfo.gid)}` : '';
     const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetInfo.sheetId}/gviz/tq?tqx=out:json${gidParam}`;
     const res = await fetch(gvizUrl);
@@ -321,11 +304,52 @@
       }, idx));
     });
 
+    return parsed;
+  }
+
+  async function fetchFromAppsScript(url) {
+    const separator = url.includes('?') ? '&' : '?';
+    const targetUrl = `${url}${separator}passcode=${encodeURIComponent(PASSCODE)}`;
+    const res = await fetch(targetUrl, { method: 'GET' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (!data.ok) {
+      throw new Error(data.error || 'ไม่สามารถอ่านข้อมูลจาก Apps Script ได้');
+    }
+    activeSourceMode = 'apps-script';
+    let records = (data.records || []).map(normalizeRecord);
+    let sheetInfoLabel = data.sheetName || '-';
+
+    // หาก Apps Script ยังเป็นเวอร์ชันเดิมที่ดึงเฉพาะชีต AED_Inspection_Logs
+    // ให้ดึงข้อมูลประวัติย้อนหลัง 2023-ปัจจุบัน จากชีตคำตอบ Google Form มารวมให้อัตโนมัติ
+    if (data.sheetName === 'AED_Inspection_Logs') {
+      try {
+        const histInfo = parseGoogleSheetUrl(DEFAULT_SHEET_URL);
+        const histRecords = await readGvizRecords(histInfo);
+        if (histRecords.length > 0) {
+          records = [...records, ...histRecords];
+          sheetInfoLabel = `${data.sheetName} + ประวัติ 2023-ปัจจุบัน`;
+        }
+      } catch {
+        // Ignore if historical sheet is unavailable
+      }
+    }
+
+    records.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime());
+    allRecords = records;
+    el.dataSourceLabel.textContent = `แหล่งข้อมูล: Google Sheet (${data.spreadsheetTitle || 'เชื่อมต่อแล้ว'} • ชีต ${sheetInfoLabel})`;
+    setBanner(`เชื่อมต่อ Google Sheet สำเร็จ ดึงข้อมูลทั้งหมด ${allRecords.length.toLocaleString('th-TH')} รายการ`, 'ok');
+  }
+
+  async function fetchFromGvizSheet(sheetInfo) {
+    const parsed = await readGvizRecords(sheetInfo);
     parsed.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime());
     activeSourceMode = 'gviz';
     allRecords = parsed;
     el.dataSourceLabel.textContent = 'แหล่งข้อมูล: Google Sheet (ฟอร์มเช็คเครื่อง AED)';
-    setBanner(`ดึงข้อมูลจาก Google Sheet สำเร็จ ${allRecords.length} รายการ (ปี 2023 - ปัจจุบัน)`, 'ok');
+    setBanner(`ดึงข้อมูลจาก Google Sheet สำเร็จ ${allRecords.length.toLocaleString('th-TH')} รายการ (ปี 2023 - ปัจจุบัน)`, 'ok');
   }
 
   function loadLocalLogs() {
@@ -1228,6 +1252,10 @@
 
     el.lockBtn.addEventListener('click', lockDashboard);
     el.connectSheetBtn.addEventListener('click', () => loadDashboardData(false));
+    el.useHistorySheetBtn.addEventListener('click', () => {
+      el.sheetSourceInput.value = DEFAULT_SHEET_URL;
+      loadDashboardData(false);
+    });
     el.refreshDataBtn.addEventListener('click', () => loadDashboardData(activeSourceMode === 'local'));
     el.useLocalBtn.addEventListener('click', () => loadDashboardData(true));
     el.printReportBtn.addEventListener('click', () => window.print());
